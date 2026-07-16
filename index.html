@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>支持業者出國參展試算小工具 | TAICCA</title>
+    
+    <!-- 1. 引入 React 與 ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- 2. 引入 Babel 用於解析 JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- 3. 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 4. 設定 Tailwind 主題與字型 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        'roboto': ['Roboto', 'sans-serif'],
+                        'noto': ['"Noto Sans TC"', 'sans-serif'],
+                    },
+                    colors: {
+                        taicca: {
+                            red: '#FF3A1E',
+                            gray: '#55565A',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- 引入字型 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@100;300;400;500;700&family=Roboto:wght@100;300;400;500;700&display=swap" rel="stylesheet">
+
+    <!-- 5. 必要的 CSS -->
+    <style>
+        /* 自定義捲軸樣式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #ccc;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #55565A;
+        }
+        
+        /* 列印設定 */
+        @media print {
+            @page { size: A4; margin: 0; }
+            body { background: white; margin: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            .page-break { page-break-before: always; }
+        }
+        .print-only { display: none; }
+    </style>
+</head>
+<body class="bg-gray-50 font-noto text-gray-800">
+    
+    <!-- 6. 根 DOM 元素 -->
+    <div id="root"></div>
+
+    <!-- 7. React 應用腳本 -->
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- Icons (SVG Components) ---
+        const Icon = ({ path, size = 24, className = "" }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                {path}
+            </svg>
+        );
+
+        const SaveIcon = (props) => <Icon {...props} path={<><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></>} />;
+        const PlusIcon = (props) => <Icon {...props} path={<><path d="M5 12h14"/><path d="M12 5v14"/></>} />;
+        const XIcon = (props) => <Icon {...props} path={<><path d="M18 6 6 18"/><path d="m6 6 12 12"/></>} />;
+        const InfoIcon = (props) => <Icon {...props} path={<><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></>} />;
+        const EditIcon = (props) => <Icon {...props} path={<><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></>} />;
+        const EyeIcon = (props) => <Icon {...props} path={<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></>} />;
+
+        // --- 資料庫區 ---
+        const LOCATION_DATA = {
+            "亞太地區": {
+                "日本 (Japan)": { "東京 (Tokyo)": 299, "大阪 (Osaka)": 246, "京都 (Kyoto)": 282, "橫濱 (Yokohama)": 231, "名古屋 (Nagoya)": 291, "福岡 (Fukuoka)": 246, "其他 (Other)": 209 },
+                "南韓 (Korea)": { "首爾 (Seoul)": 290, "釜山 (Busan)": 261, "濟州 (Cheju)": 321, "其他 (Other)": 261 },
+                "新加坡 (Singapore)": { "新加坡 (Singapore)": 452 },
+                "泰國 (Thailand)": { "曼谷 (Bangkok)": 284, "普吉 (Phuket)": 358, "其他 (Other)": 103 },
+                "澳大利亞 (Australia)": { "雪梨 (Sydney)": 304, "墨爾本 (Melbourne)": 304, "坎培拉 (Canberra)": 304, "其他 (Other)": 295 },
+                "中國大陸/港澳": { "香港 (Hong Kong)": 332, "澳門 (Macau)": 268, "上海 (Shanghai)": 281, "北京 (Beijing)": 278 }
+            },
+            "北美洲地區": {
+                "美國 (USA)": { "紐約市 (New York)": 580, "洛杉磯 (Los Angeles)": 372, "舊金山 (San Francisco)": 440, "華盛頓特區 (Washington DC)": 403, "波士頓 (Boston)": 395, "芝加哥 (Chicago)": 339, "西雅圖 (Seattle)": 336, "其他 (Other)": 320 },
+                "加拿大 (Canada)": { "溫哥華 (Vancouver)": 392, "多倫多 (Toronto)": 392, "渥太華 (Ottawa)": 392, "蒙特婁 (Montreal)": 358, "其他 (Other)": 281 }
+            },
+            "歐洲地區": {
+                "法國 (France)": { "巴黎 (Paris)": 439, "坎城 (Cannes)": 379, "其他 (Other)": 379 },
+                "德國 (Germany)": { "柏林 (Berlin)": 374, "慕尼黑 (Munich)": 492, "法蘭克福 (Frankfurt)": 340, "其他 (Other)": 340 },
+                "英國 (UK)": { "倫敦 (London)": 510, "愛丁堡 (Edinburgh)": 324, "其他 (Other)": 324 },
+                "義大利 (Italy)": { "羅馬 (Rome)": 393, "米蘭 (Milan)": 488, "威尼斯 (Venice)": 560, "其他 (Other)": 242 },
+                "荷蘭 (Netherlands)": { "阿姆斯特丹 (Amsterdam)": 359, "其他 (Other)": 359 },
+                "西班牙 (Spain)": { "馬德里 (Madrid)": 458, "巴塞隆納 (Barcelona)": 445, "其他 (Other)": 290 }
+            }
+        };
+
+        const RULES = {
+            CATEGORIES: {
+                "entrant": "一、入圍、入選",
+                "invited": "二、本院邀請",
+                "promo": "三、國際宣傳 (造星計畫)"
+            },
+            LIMITS: {
+                "entrant": { "main": { maxPeople: 4 }, "proposal": { maxPeople: 2 }, "asia": { maxNights: 4, maxDays: 5 }, "nonAsia": { maxNights: 5, maxDays: 6 } },
+                "invited": { "main": { maxPeople: 4 }, "proposal": { maxPeople: 2 }, "asia": { maxNights: 4, maxDays: 5 }, "nonAsia": { maxNights: 5, maxDays: 6 } },
+                "promo": { "promo_team": { maxPeople: 10 }, "asia": { maxNights: 3, maxDays: 4 }, "nonAsia": { maxNights: 3, maxDays: 4 } }
+            }
+        };
+
+        const COLORS = {
+            red: '#FF3A1E',
+            gray: '#55565A',
+            lightGray: '#F3F4F6'
+        };
+
+        const LOGO_SRC = {
+            header: "TAICCA_logo7.png", 
+            reportHeader: "TAICCA_logo2.png",
+            watermark: "TAICCA_RoundLogo (1).png"
+        };
+
+        // --- Components ---
+
+        function ReportPage({ eventData, applicant, calculations, index, totalPages }) {
+            return (
+                <div className="bg-white w-[210mm] min-h-[297mm] p-12 text-sm leading-relaxed relative border border-gray-200 shadow-sm mx-auto" style={{ fontFamily: '"Noto Sans TC", sans-serif' }}>
+                    <div className="flex justify-between items-start border-b-2 pb-6 mb-8" style={{borderColor: COLORS.gray}}>
+                        <div className="flex flex-col">
+                           <div className="mb-2">
+                               <img src={LOGO_SRC.reportHeader} alt="TAICCA" className="h-10 object-contain" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
+                               <div className="hidden items-center gap-3">
+                                    <div className="relative w-8 h-8"><div style={{color: COLORS.red, fontSize: '32px', fontWeight: 'bold', lineHeight: 1, fontFamily: 'Roboto'}}>Λ</div></div>
+                                    <div className="flex flex-col"><span className="text-2xl font-bold tracking-widest font-roboto" style={{color: COLORS.gray}}>TAICCA</span><span className="text-[10px] tracking-widest text-gray-500">文化內容策進院</span></div>
+                               </div>
+                           </div>
+                           <h1 className="text-xl font-bold mt-2" style={{color: COLORS.gray}}>支持業者出國參展試算表 (分表)</h1>
+                        </div>
+                        <div className="text-right">
+                            <div className="text-xs text-gray-400 font-mono mb-1">Page {index} / {totalPages}</div>
+                            <div className="text-xs text-gray-400">列印日期: {new Date().toLocaleDateString()}</div>
+                        </div>
+                    </div>
+
+                    <div className="mb-6">
+                        <h3 className="text-xs font-bold text-[#FF3A1E] uppercase tracking-widest mb-2">基本資料</h3>
+                        <table className="w-full border-collapse text-sm">
+                            <tbody>
+                                <tr className="border-b border-gray-200">
+                                    <td className="py-2 text-gray-500 w-24">申請單位</td><td className="py-2 font-medium text-gray-900">{applicant.applicantName || "尚未填寫"}</td>
+                                    <td className="py-2 text-gray-500 w-24 pl-4">部門/計畫</td><td className="py-2 text-gray-900">{applicant.department || "-"}</td>
+                                </tr>
+                                <tr className="border-b border-gray-200"><td className="py-2 text-gray-500">活動名稱</td><td className="py-2 text-gray-900" colSpan={3}>{eventData.eventName || "尚未填寫"}</td></tr>
+                                <tr className="border-b border-gray-200"><td className="py-2 text-gray-500">地點</td><td className="py-2 text-gray-900" colSpan={3}>{eventData.country} - {eventData.city} <span className="text-gray-400 ml-1">({eventData.region})</span></td></tr>
+                                <tr><td className="py-2 text-gray-500">日期區間</td><td className="py-2 text-gray-900" colSpan={3}>{eventData.startDate} <span className="text-gray-400 mx-1">至</span> {eventData.endDate} <span className="bg-gray-100 text-gray-600 text-xs px-2 py-0.5 rounded ml-2">共 {calculations.daysDiff} 天</span></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div className="mb-6">
+                        <h3 className="text-xs font-bold text-[#FF3A1E] uppercase tracking-widest mb-2">審核條件確認</h3>
+                        <div className="bg-[#F8F9FA] p-4 border-l-2 border-[#55565A]">
+                            <div className="grid grid-cols-2 gap-y-2 text-sm">
+                                <div className="flex"><span className="text-gray-500 w-24">適用原則</span><span className="text-gray-900 font-medium">{RULES.CATEGORIES[applicant.category]}</span></div>
+                                <div className="flex"><span className="text-gray-500 w-24">團隊身份</span><span className="text-gray-900">{applicant.category === 'promo' ? '造勢團隊' : (applicant.teamType === 'main' ? '主創團隊' : '提案團隊')}</span></div>
+                                <div className="flex"><span className="text-gray-500 w-24">地區判別</span><span className="text-gray-900">{calculations.isAsia ? "亞洲地區 (Asia)" : "非亞洲地區 (Other Regions)"}</span></div>
+                                <div className="flex"><span className="text-gray-500 w-24">人數上限</span><span className="text-gray-900 font-bold" style={{color: COLORS.red}}>{calculations.maxPeople} 人 <span className="text-gray-400 font-normal ml-2 text-xs">(目前申請: {applicant.peopleCount} 人)</span></span></div>
+                                <div className="flex"><span className="text-gray-500 w-24">補助天數</span><span className="text-gray-900 font-bold" style={{color: COLORS.red}}>{calculations.maxDays} 天</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="mb-6">
+                        <h3 className="text-xs font-bold text-[#FF3A1E] uppercase tracking-widest mb-2">費用預估明細</h3>
+                        <table className="w-full border-collapse mb-2">
+                            <thead className="bg-[#55565A] text-white text-xs uppercase">
+                                <tr><th className="py-2 px-3 text-left font-medium">項目</th><th className="py-2 px-3 text-right font-medium">計算式</th><th className="py-2 px-3 text-right font-medium">小計 (TWD)</th></tr>
+                            </thead>
+                            <tbody className="text-sm">
+                                <tr className="border-b border-gray-200"><td className="py-3 px-3 font-medium text-gray-900">1. 機票費</td><td className="py-3 px-3 text-right text-gray-500 text-xs font-mono">${applicant.airfarePerPerson.toLocaleString()} x {applicant.peopleCount}人</td><td className="py-3 px-3 text-right font-mono text-gray-900">{calculations.totalAirfare.toLocaleString()}</td></tr>
+                                <tr className="border-b border-gray-200"><td className="py-3 px-3 font-medium text-gray-900">2. 生活費 (日支數額)<div className="text-xs text-gray-400 font-normal mt-0.5">含住宿、膳食、雜費</div></td><td className="py-3 px-3 text-right text-gray-500 text-xs font-mono"><div>USD {eventData.dailyRateUsd} x 匯率 {eventData.exchangeRate}</div><div>x {applicant.peopleCount}人 x {calculations.allowableDays}天 (上限)</div></td><td className="py-3 px-3 text-right font-mono text-gray-900">{calculations.totalDailyAllowanceTwd.toLocaleString()}</td></tr>
+                                <tr className="border-b border-gray-200"><td className="py-3 px-3 font-medium text-gray-900">3. 其他業務費</td><td className="py-3 px-3 text-right text-gray-500 text-xs font-mono">實報實銷</td><td className="py-3 px-3 text-right font-mono text-gray-900">{parseInt(applicant.otherExpenses).toLocaleString()}</td></tr>
+                                <tr className="bg-gray-50"><td className="py-3 px-3 font-bold text-gray-900" colSpan={2}>總計預估金額</td><td className="py-3 px-3 text-right font-bold text-lg font-mono" style={{color: COLORS.red}}>${calculations.totalAmount.toLocaleString()}</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div className="mb-8">
+                        <h3 className="text-xs font-bold text-[#FF3A1E] uppercase tracking-widest mb-2">備註說明</h3>
+                        <div className="w-full border border-gray-200 rounded min-h-[60px] p-3 text-sm text-gray-700 bg-gray-50 whitespace-pre-wrap">{applicant.remarks || "無"}</div>
+                    </div>
+
+                    <div className="mt-auto border-t-2 border-gray-100 pt-4">
+                        <div className="flex gap-4 text-[10px] text-gray-400 leading-relaxed">
+                            <div className="flex-none font-bold">注意事項</div>
+                            <ul className="list-disc pl-3 space-y-0.5">
+                                <li>本表僅供預算編列參考，實際核銷金額依據檢附單據與最終核定結果為準。</li>
+                                <li>匯率請以申請當日臺灣銀行公告之即期賣出匯率為準。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div className="mt-8 flex justify-between px-16">
+                        <div className="text-center"><div className="border-b border-gray-400 w-40 mb-2"></div><p className="text-xs text-gray-500">申請人簽章</p></div>
+                        <div className="text-center"><div className="border-b border-gray-400 w-40 mb-2"></div><p className="text-xs text-gray-500">單位主管簽核</p></div>
+                    </div>
+                    <div className="absolute bottom-0 left-0 w-full h-2" style={{backgroundColor: COLORS.gray}}></div><div className="absolute bottom-0 left-0 w-32 h-2" style={{backgroundColor: COLORS.red}}></div>
+                </div>
+            );
+        }
+
+        function SummaryPage({ eventData, processedApplicants }) {
+            const totals = processedApplicants.reduce((acc, curr) => ({
+                people: acc.people + curr.peopleCount,
+                airfare: acc.airfare + curr.totalAirfare,
+                daily: acc.daily + curr.totalDailyAllowanceTwd,
+                other: acc.other + parseInt(curr.otherExpenses || 0),
+                grandTotal: acc.grandTotal + curr.totalAmount
+            }), { people: 0, airfare: 0, daily: 0, other: 0, grandTotal: 0 });
+
+            return (
+                <div className="bg-white w-[210mm] min-h-[297mm] p-12 text-sm leading-relaxed relative border border-gray-200 shadow-sm mx-auto" style={{ fontFamily: '"Noto Sans TC", sans-serif' }}>
+                    <div className="flex justify-between items-start border-b-2 pb-6 mb-8" style={{borderColor: COLORS.gray}}>
+                        <div className="flex flex-col">
+                           <div className="mb-2">
+                               <img src={LOGO_SRC.reportHeader} alt="TAICCA" className="h-10 object-contain" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
+                               <div className="hidden items-center gap-3">
+                                    <div className="relative w-8 h-8"><div style={{color: COLORS.red, fontSize: '32px', fontWeight: 'bold', lineHeight: 1, fontFamily: 'Roboto'}}>Λ</div></div>
+                                    <div className="flex flex-col"><span className="text-2xl font-bold tracking-widest font-roboto" style={{color: COLORS.gray}}>TAICCA</span><span className="text-[10px] tracking-widest text-gray-500">文化內容策進院</span></div>
+                               </div>
+                           </div>
+                           <h1 className="text-xl font-bold mt-2" style={{color: COLORS.gray}}>預算總表 (Summary)</h1>
+                        </div>
+                        <div className="text-right">
+                            <div className="text-xs text-gray-400">列印日期: {new Date().toLocaleDateString()}</div>
+                        </div>
+                    </div>
+
+                    <div className="mb-8">
+                        <table className="w-full border-collapse text-sm">
+                            <tbody>
+                                <tr className="border-b border-gray-200"><td className="py-2 text-gray-500 w-24">活動名稱</td><td className="py-2 text-gray-900 font-bold">{eventData.eventName || "尚未填寫"}</td></tr>
+                                <tr className="border-b border-gray-200"><td className="py-2 text-gray-500">地點</td><td className="py-2 text-gray-900">{eventData.country} - {eventData.city} <span className="text-gray-400">({eventData.region})</span></td></tr>
+                                <tr><td className="py-2 text-gray-500">日期</td><td className="py-2 text-gray-900">{eventData.startDate} ~ {eventData.endDate}</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div className="mb-8">
+                        <h3 className="text-xs font-bold text-[#FF3A1E] uppercase tracking-widest mb-2">費用彙整明細</h3>
+                        <table className="w-full border-collapse border border-gray-300">
+                            <thead className="bg-[#55565A] text-white text-xs uppercase">
+                                <tr>
+                                    <th className="py-2 px-2 border border-gray-400 w-12 text-center">序號</th>
+                                    <th className="py-2 px-2 border border-gray-400 text-left">申請單位/人員</th>
+                                    <th className="py-2 px-2 border border-gray-400 w-16 text-center">人數</th>
+                                    <th className="py-2 px-2 border border-gray-400 text-right">機票費</th>
+                                    <th className="py-2 px-2 border border-gray-400 text-right">生活費</th>
+                                    <th className="py-2 px-2 border border-gray-400 text-right">其他費</th>
+                                    <th className="py-2 px-2 border border-gray-400 text-right">小計</th>
+                                </tr>
+                            </thead>
+                            <tbody className="text-sm">
+                                {processedApplicants.map((app, idx) => (
+                                    <tr key={app.id} className={idx % 2 === 0 ? "bg-white" : "bg-gray-50"}>
+                                        <td className="py-2 px-2 border border-gray-300 text-center">{idx + 1}</td>
+                                        <td className="py-2 px-2 border border-gray-300">{app.applicantName || "-"}</td>
+                                        <td className="py-2 px-2 border border-gray-300 text-center">{app.peopleCount}</td>
+                                        <td className="py-2 px-2 border border-gray-300 text-right font-mono text-xs">{app.totalAirfare.toLocaleString()}</td>
+                                        <td className="py-2 px-2 border border-gray-300 text-right font-mono text-xs">{app.totalDailyAllowanceTwd.toLocaleString()}</td>
+                                        <td className="py-2 px-2 border border-gray-300 text-right font-mono text-xs">{parseInt(app.otherExpenses).toLocaleString()}</td>
+                                        <td className="py-2 px-2 border border-gray-300 text-right font-mono font-medium">{app.totalAmount.toLocaleString()}</td>
+                                    </tr>
+                                ))}
+                                <tr className="bg-gray-100 font-bold border-t-2 border-gray-400">
+                                    <td className="py-3 px-2 border border-gray-300 text-center" colSpan={2}>總計 (Total)</td>
+                                    <td className="py-3 px-2 border border-gray-300 text-center">{totals.people}</td>
+                                    <td className="py-3 px-2 border border-gray-300 text-right font-mono">{totals.airfare.toLocaleString()}</td>
+                                    <td className="py-3 px-2 border border-gray-300 text-right font-mono">{totals.daily.toLocaleString()}</td>
+                                    <td className="py-3 px-2 border border-gray-300 text-right font-mono">{totals.other.toLocaleString()}</td>
+                                    <td className="py-3 px-2 border border-gray-300 text-right font-mono text-lg text-[#FF3A1E]">{totals.grandTotal.toLocaleString()}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div className="mt-auto pt-8">
+                        <div className="flex justify-between px-16">
+                            <div className="text-center"><div className="border-b border-gray-400 w-40 mb-2"></div><p className="text-xs text-gray-500">承辦人員</p></div>
+                            <div className="text-center"><div className="border-b border-gray-400 w-40 mb-2"></div><p className="text-xs text-gray-500">單位主管</p></div>
+                            <div className="text-center"><div className="border-b border-gray-400 w-40 mb-2"></div><p className="text-xs text-gray-500">核決主管</p></div>
+                        </div>
+                    </div>
+                    <div className="absolute bottom-0 left-0 w-full h-2" style={{backgroundColor: COLORS.gray}}></div><div className="absolute bottom-0 left-0 w-32 h-2" style={{backgroundColor: COLORS.red}}></div>
+                </div>
+            );
+        }
+
+        // --- Main App ---
+        function App() {
+            // VIEW MODE: 'input' or 'preview'
+            const [viewMode, setViewMode] = useState('input');
+
+            const [eventData, setEventData] = useState({
+                eventName: "",
+                region: "亞太地區",
+                country: "日本 (Japan)",
+                city: "東京 (Tokyo)",
+                dailyRateUsd: 299,
+                exchangeRate: 32.5,
+                startDate: "",
+                endDate: "",
+            });
+
+            const [applicants, setApplicants] = useState([
+                { id: 1, category: "entrant", teamType: "main", department: "", applicantName: "", peopleCount: 1, airfarePerPerson: 0, otherExpenses: 0, remarks: "" }
+            ]);
+
+            const [activeTab, setActiveTab] = useState(0);
+
+            // --- 專案存檔 / 載入 (localStorage) ---
+            const STORAGE_KEY = "taicca_tripcount_projects";
+            const [savedProjects, setSavedProjects] = useState(() => {
+                try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); }
+                catch (e) { return []; }
+            });
+            const [currentProjectId, setCurrentProjectId] = useState(null);
+
+            const persistProjects = (list) => {
+                setSavedProjects(list);
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch (e) {}
+            };
+
+            const saveProject = () => {
+                const suggested = eventData.eventName || "未命名案件";
+                const name = window.prompt("請輸入案件名稱以儲存：", suggested);
+                if (!name) return;
+                const snapshot = {
+                    id: currentProjectId || Date.now(),
+                    name,
+                    savedAt: new Date().toLocaleString(),
+                    eventData,
+                    applicants,
+                };
+                const existingIdx = savedProjects.findIndex(p => p.id === snapshot.id);
+                let list;
+                if (existingIdx >= 0) {
+                    list = [...savedProjects];
+                    list[existingIdx] = snapshot;
+                } else {
+                    list = [snapshot, ...savedProjects];
+                }
+                persistProjects(list);
+                setCurrentProjectId(snapshot.id);
+                window.alert("已儲存：" + name);
+            };
+
+            const loadProject = (id) => {
+                const p = savedProjects.find(x => x.id === Number(id));
+                if (!p) return;
+                setEventData(p.eventData);
+                setApplicants(p.applicants);
+                setActiveTab(0);
+                setCurrentProjectId(p.id);
+                setViewMode('input');
+            };
+
+            const deleteProject = (id) => {
+                if (!window.confirm("確定刪除此案件？")) return;
+                const list = savedProjects.filter(x => x.id !== Number(id));
+                persistProjects(list);
+                if (currentProjectId === Number(id)) setCurrentProjectId(null);
+            };
+
+            const newProject = () => {
+                if (!window.confirm("建立新案件？未儲存的變更將遺失。")) return;
+                setEventData({ eventName: "", region: "亞太地區", country: "日本 (Japan)", city: "東京 (Tokyo)", dailyRateUsd: 299, exchangeRate: 32.5, startDate: "", endDate: "" });
+                setApplicants([{ id: 1, category: "entrant", teamType: "main", department: "", applicantName: "", peopleCount: 1, airfarePerPerson: 0, otherExpenses: 0, remarks: "" }]);
+                setActiveTab(0);
+                setCurrentProjectId(null);
+                setViewMode('input');
+            };
+
+            // Init Daily Rate
+            useEffect(() => {
+                try {
+                    const rate = LOCATION_DATA[eventData.region]?.[eventData.country]?.[eventData.city];
+                    if (rate) setEventData(prev => ({ ...prev, dailyRateUsd: rate }));
+                } catch (e) { }
+            }, [eventData.region, eventData.country, eventData.city]);
+
+            const handleEventChange = (e) => {
+                const { name, value } = e.target;
+                setEventData(prev => ({
+                    ...prev,
+                    [name]: (name === 'exchangeRate' || name === 'dailyRateUsd') ? Number(value) : value
+                }));
+            };
+
+            const handleLocationChange = (level, value) => {
+                setEventData(prev => {
+                    const newData = { ...prev };
+                    if (level === 'region') {
+                        newData.region = value;
+                        const countries = Object.keys(LOCATION_DATA[value] || {});
+                        newData.country = countries[0] || "";
+                        const cities = Object.keys(LOCATION_DATA[value]?.[newData.country] || {});
+                        newData.city = cities[0] || "";
+                    } else if (level === 'country') {
+                        newData.country = value;
+                        const cities = Object.keys(LOCATION_DATA[prev.region]?.[value] || {});
+                        newData.city = cities[0] || "";
+                    } else {
+                        newData.city = value;
+                    }
+                    return newData;
+                });
+            };
+
+            const handleApplicantChange = (index, e) => {
+                const { name, value } = e.target;
+                setApplicants(prev => {
+                    const newApplicants = [...prev];
+                    newApplicants[index] = {
+                        ...newApplicants[index],
+                        [name]: (name === 'peopleCount' || name === 'airfarePerPerson' || name === 'otherExpenses') ? Number(value) : value
+                    };
+                    
+                    // Check limits
+                    const current = newApplicants[index];
+                    const isAsia = eventData.region === "亞太地區" || eventData.region === "中國大陸/港澳";
+                    let maxPeople = 0;
+                    if (current.category === "promo") {
+                        maxPeople = RULES.LIMITS.promo.promo_team.maxPeople;
+                    } else {
+                        maxPeople = RULES.LIMITS[current.category]?.[current.teamType]?.maxPeople || 0;
+                    }
+                    if (current.peopleCount > maxPeople) {
+                        newApplicants[index].peopleCount = maxPeople;
+                    }
+                    return newApplicants;
+                });
+            };
+
+            const addApplicant = () => {
+                setApplicants(prev => [...prev, { id: Date.now(), category: "entrant", teamType: "main", department: "", applicantName: "", peopleCount: 1, airfarePerPerson: 0, otherExpenses: 0, remarks: "" }]);
+                setActiveTab(applicants.length);
+            };
+
+            const removeApplicant = (index) => {
+                if (applicants.length <= 1) return;
+                setApplicants(prev => prev.filter((_, i) => i !== index));
+                if (activeTab >= index && activeTab > 0) setActiveTab(activeTab - 1);
+            };
+
+            const calculateApplicant = (applicant) => {
+                const isAsia = eventData.region === "亞太地區" || eventData.region === "中國大陸/港澳";
+                const ruleSet = RULES.LIMITS[applicant.category];
+                const regionKey = isAsia ? "asia" : "nonAsia";
+                
+                let maxPeople = 0;
+                if (applicant.category === "promo") {
+                    maxPeople = ruleSet.promo_team.maxPeople;
+                } else {
+                    maxPeople = ruleSet[applicant.teamType]?.maxPeople || 0;
+                }
+
+                const maxDays = ruleSet[regionKey].maxDays;
+                
+                let daysDiff = 0;
+                if (eventData.startDate && eventData.endDate) {
+                    const start = new Date(eventData.startDate);
+                    const end = new Date(eventData.endDate);
+                    const diffTime = Math.abs(end.getTime() - start.getTime());
+                    daysDiff = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1; 
+                }
+
+                const allowableDays = maxDays;
+                const totalAirfare = applicant.airfarePerPerson * applicant.peopleCount;
+                const totalDailyAllowanceTwd = Math.round(eventData.dailyRateUsd * eventData.exchangeRate * allowableDays * applicant.peopleCount);
+                const totalAmount = totalAirfare + totalDailyAllowanceTwd + parseInt(applicant.otherExpenses || 0);
+
+                return { maxPeople, maxDays, isAsia, daysDiff, totalAirfare, totalDailyAllowanceTwd, totalAmount, allowableDays };
+            };
+
+            const processedApplicants = applicants.map(app => ({ ...app, ...calculateApplicant(app) }));
+
+            return (
+                <div className="min-h-screen bg-gray-50 p-4 font-sans text-gray-800">
+                    <div className="max-w-5xl mx-auto bg-white shadow-xl rounded-lg overflow-hidden border border-gray-100 no-print flex flex-col h-[95vh]">
+                        
+                        {/* HEADER */}
+                        <div className="text-white p-6 flex justify-between items-center relative overflow-hidden shrink-0" style={{backgroundColor: COLORS.gray}}>
+                            <div className="absolute top-0 right-0 w-32 h-32 opacity-10 pointer-events-none" style={{background: `conic-gradient(from 180deg at 50% 50%, ${COLORS.red} 0deg, transparent 60deg)`}}></div>
+                            <div className="z-10 flex items-center gap-4">
+                                <div className="mb-0">
+                                    <img src={LOGO_SRC.header} alt="TAICCA" className="h-10 object-contain filter brightness-0 invert" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
+                                    <div className="hidden items-center gap-3">
+                                        <span className="font-roboto font-bold text-2xl tracking-widest">TAICCA</span>
+                                        <div className="h-6 w-[1px] bg-white/30 mx-1"></div>
+                                        <span className="font-noto font-light text-sm tracking-widest text-white/90">文化內容策進院</span>
+                                    </div>
+                                </div>
+                                <div className="hidden md:block">
+                                    <h1 className="text-lg font-bold flex items-center gap-2">支持業者出國參展試算小工具</h1>
+                                </div>
+                            </div>
+                            
+                            {/* Top Navigation Tabs */}
+                            <div className="flex bg-black/20 rounded-lg p-1 z-10">
+                                <button 
+                                    onClick={() => setViewMode('input')}
+                                    className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all ${viewMode === 'input' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-300 hover:text-white'}`}
+                                >
+                                    <EditIcon size={16} /> 填寫資料
+                                </button>
+                                <button 
+                                    onClick={() => setViewMode('preview')}
+                                    className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all ${viewMode === 'preview' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-300 hover:text-white'}`}
+                                >
+                                    <EyeIcon size={16} /> 預覽報表
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* PROJECT TOOLBAR */}
+                        <div className="bg-white border-b border-gray-200 px-6 py-2.5 flex items-center gap-3 flex-wrap shrink-0 text-sm">
+                            <span className="text-xs font-bold text-gray-400 uppercase tracking-wide">我的案件</span>
+                            <button onClick={newProject} className="px-3 py-1.5 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium transition-colors flex items-center gap-1"><PlusIcon size={13} /> 新建</button>
+                            <button onClick={saveProject} className="px-3 py-1.5 rounded-md text-white text-xs font-medium transition-colors flex items-center gap-1" style={{backgroundColor: COLORS.red}}><SaveIcon size={13} /> 儲存</button>
+                            <div className="relative">
+                                <select value={currentProjectId || ""} onChange={(e) => e.target.value && loadProject(e.target.value)} className="border border-gray-300 rounded-md bg-white pl-3 pr-8 py-1.5 text-xs appearance-none focus:outline-none focus:border-red-500 min-w-[180px]">
+                                    <option value="">— 載入已儲存案件 —</option>
+                                    {savedProjects.map(p => <option key={p.id} value={p.id}>{p.name}（{p.savedAt}）</option>)}
+                                </select>
+                                <div className="absolute right-2 top-2 pointer-events-none text-gray-400 text-xs">▼</div>
+                            </div>
+                            {currentProjectId && <button onClick={() => deleteProject(currentProjectId)} className="px-2.5 py-1.5 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 text-xs transition-colors flex items-center gap-1"><XIcon size={13} /> 刪除目前</button>}
+                            <span className="text-xs text-gray-400 ml-auto">{savedProjects.length} 筆已儲存 · 資料存於本機瀏覽器</span>
+                        </div>
+
+                        {/* CONTENT AREA */}
+                        <div className="flex-1 overflow-hidden relative">
+                            
+                            {/* INPUT MODE */}
+                            <div className={`absolute inset-0 overflow-y-auto bg-white transition-opacity duration-300 ${viewMode === 'input' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
+                                <div className="max-w-4xl mx-auto p-8 space-y-8">
+                                    {/* Section 1: Global Settings */}
+                                    <section>
+                                        <h2 className="text-sm font-bold text-[#55565A] uppercase tracking-widest mb-6 flex items-center gap-2 border-l-4 pl-3" style={{borderColor: COLORS.red}}>STEP 1. 共用活動資訊</h2>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <div className="col-span-1 md:col-span-2">
+                                                <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">展會/活動名稱</label>
+                                                <input type="text" name="eventName" value={eventData.eventName} onChange={handleEventChange} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm focus:outline-none focus:border-red-500 focus:bg-white transition-colors" placeholder="例如：坎城影展" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">地區</label>
+                                                <div className="relative">
+                                                    <select value={eventData.region} onChange={(e) => handleLocationChange('region', e.target.value)} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm appearance-none focus:outline-none focus:border-red-500">
+                                                        {Object.keys(LOCATION_DATA).map(r => <option key={r} value={r}>{r}</option>)}
+                                                    </select>
+                                                    <div className="absolute right-2 top-3 pointer-events-none text-gray-400">▼</div>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">國家</label>
+                                                <div className="relative">
+                                                    <select value={eventData.country} onChange={(e) => handleLocationChange('country', e.target.value)} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm appearance-none focus:outline-none focus:border-red-500">
+                                                        {eventData.region && Object.keys(LOCATION_DATA[eventData.region] || {}).map(c => <option key={c} value={c}>{c}</option>)}
+                                                    </select>
+                                                    <div className="absolute right-2 top-3 pointer-events-none text-gray-400">▼</div>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">城市</label>
+                                                <div className="relative">
+                                                    <select value={eventData.city} onChange={(e) => handleLocationChange('city', e.target.value)} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm appearance-none focus:outline-none focus:border-red-500">
+                                                        {eventData.country && Object.keys(LOCATION_DATA[eventData.region]?.[eventData.country] || {}).map(c => <option key={c} value={c}>{c}</option>)}
+                                                    </select>
+                                                    <div className="absolute right-2 top-3 pointer-events-none text-gray-400">▼</div>
+                                                </div>
+                                            </div>
+                                            <div className="relative group">
+                                                <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide flex items-center gap-1">日支數額 (USD) <InfoIcon size={12} className="text-gray-400" /></label>
+                                                <input type="number" name="dailyRateUsd" value={eventData.dailyRateUsd} readOnly disabled className="w-full border-b border-gray-300 p-2.5 text-sm bg-gray-100 font-bold cursor-not-allowed"/>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">美金匯率</label>
+                                                <input type="number" name="exchangeRate" value={eventData.exchangeRate} onChange={handleEventChange} step="0.01" className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm focus:outline-none focus:border-red-500"/>
+                                            </div>
+                                            <div className="col-span-1 md:col-span-1 flex gap-4">
+                                                <div className="flex-1"><label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">開始日期</label><input type="date" name="startDate" value={eventData.startDate} onChange={handleEventChange} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm focus:outline-none focus:border-red-500" /></div>
+                                                <div className="flex-1"><label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">結束日期</label><input type="date" name="endDate" value={eventData.endDate} onChange={handleEventChange} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm focus:outline-none focus:border-red-500" /></div>
+                                            </div>
+                                        </div>
+                                    </section>
+
+                                    <hr className="border-gray-100" />
+
+                                    {/* Section 2: Applicants */}
+                                    <section>
+                                        <div className="flex items-center justify-between mb-4">
+                                            <h2 className="text-sm font-bold text-[#55565A] uppercase tracking-widest flex items-center gap-2 border-l-4 pl-3" style={{borderColor: COLORS.red}}>STEP 2. 申請單位資訊</h2>
+                                            {/* Applicant Tabs */}
+                                            <div className="flex items-center space-x-1 overflow-x-auto max-w-[60%]">
+                                                {applicants.map((app, idx) => (
+                                                    <button key={app.id} onClick={() => setActiveTab(idx)} className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${activeTab === idx ? 'bg-gray-800 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                                                        單位 {idx + 1}
+                                                    </button>
+                                                ))}
+                                                <button onClick={addApplicant} className="w-6 h-6 rounded-full bg-gray-100 hover:bg-[#FF3A1E] hover:text-white text-gray-500 flex items-center justify-center transition-all flex-shrink-0"><PlusIcon size={14} /></button>
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm relative">
+                                            {applicants.length > 1 && <button onClick={() => removeApplicant(activeTab)} className="absolute top-4 right-4 text-xs bg-gray-50 text-gray-400 hover:text-red-500 px-2 py-1 rounded flex items-center gap-1 transition-colors"><XIcon size={12} /> 刪除此單位</button>}
+                                            
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                                                <div><label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">申請單位/人員</label><input type="text" name="applicantName" value={applicants[activeTab].applicantName} onChange={(e) => handleApplicantChange(activeTab, e)} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm focus:outline-none focus:border-red-500" placeholder="名稱"/></div>
+                                                <div><label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">部門/計畫</label><input type="text" name="department" value={applicants[activeTab].department} onChange={(e) => handleApplicantChange(activeTab, e)} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm focus:outline-none focus:border-red-500" placeholder="選填"/></div>
+                                            </div>
+
+                                            <div className="p-5 bg-[#F8F9FA] rounded-lg mb-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                                                <div><label className="block text-xs font-bold text-[#55565A] mb-1.5 uppercase tracking-wide">申請類別</label><select name="category" value={applicants[activeTab].category} onChange={(e) => handleApplicantChange(activeTab, e)} className="w-full border-b border-gray-300 bg-white p-2.5 text-sm focus:outline-none focus:border-red-500">{Object.entries(RULES.CATEGORIES).map(([key, label]) => (<option key={key} value={key}>{label}</option>))}</select></div>
+                                                {applicants[activeTab].category !== 'promo' ? (
+                                                    <div><label className="block text-xs font-bold text-[#55565A] mb-1.5 uppercase tracking-wide">團隊身份</label><select name="teamType" value={applicants[activeTab].teamType} onChange={(e) => handleApplicantChange(activeTab, e)} className="w-full border-b border-gray-300 bg-white p-2.5 text-sm focus:outline-none focus:border-red-500"><option value="main">主創團隊 (上限4人)</option><option value="proposal">提案團隊 (上限2人)</option></select></div>
+                                                ) : (
+                                                    <div><label className="block text-xs font-bold text-[#55565A] mb-1.5 uppercase tracking-wide">團隊身份</label><input type="text" disabled value="造勢團隊 (上限10人)" className="w-full bg-gray-200 text-gray-500 border-b border-gray-300 p-2.5 text-sm cursor-not-allowed" /></div>
+                                                )}
+                                                <div><label className="block text-xs font-bold text-[#55565A] mb-1.5 uppercase tracking-wide">申請人數</label><input type="number" name="peopleCount" min="1" value={applicants[activeTab].peopleCount} onChange={(e) => handleApplicantChange(activeTab, e)} className="w-full border-b border-gray-300 bg-white p-2.5 text-sm focus:outline-none focus:border-red-500"/></div>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                                                <div><label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">機票費預算</label><input type="number" name="airfarePerPerson" value={applicants[activeTab].airfarePerPerson} onChange={(e) => handleApplicantChange(activeTab, e)} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm focus:outline-none focus:border-red-500" placeholder="0"/></div>
+                                                <div><label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">其他業務費</label><input type="number" name="otherExpenses" value={applicants[activeTab].otherExpenses} onChange={(e) => handleApplicantChange(activeTab, e)} className="w-full border-b border-gray-300 bg-gray-50/50 p-2.5 text-sm focus:outline-none focus:border-red-500" placeholder="0"/></div>
+                                            </div>
+
+                                            <div><label className="block text-xs font-bold text-gray-500 mb-1.5 uppercase tracking-wide">備註說明</label><textarea name="remarks" value={applicants[activeTab].remarks} onChange={(e) => handleApplicantChange(activeTab, e)} className="w-full border border-gray-300 bg-white p-3 text-sm h-20 resize-none focus:outline-none focus:border-red-500" placeholder="備註..."/></div>
+                                        </div>
+                                    </section>
+                                </div>
+                            </div>
+
+                            {/* PREVIEW MODE */}
+                            <div className={`absolute inset-0 overflow-y-auto bg-gray-200 transition-opacity duration-300 ${viewMode === 'preview' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
+                                <div className="flex flex-col items-center gap-8 py-12">
+                                    
+                                    {/* Action Bar for Preview */}
+                                    <div className="fixed bottom-8 right-8 z-50">
+                                        <button onClick={() => window.print()} className="shadow-2xl px-6 py-4 rounded-full flex items-center gap-2 transition-all font-bold hover:scale-105 text-white bg-[#FF3A1E]">
+                                            <SaveIcon size={24} /> 另存 PDF
+                                        </button>
+                                    </div>
+
+                                    {processedApplicants.map((app, index) => (
+                                        <div key={app.id} className="origin-top shadow-xl transition-transform bg-white scale-[0.5] md:scale-[0.6] lg:scale-[0.75] origin-top mb-[-250px] md:mb-[-300px] lg:mb-[-200px]">
+                                            <ReportPage eventData={eventData} applicant={app} calculations={app} index={index + 1} totalPages={applicants.length} />
+                                        </div>
+                                    ))}
+                                    <div className="origin-top shadow-xl transition-transform bg-white scale-[0.5] md:scale-[0.6] lg:scale-[0.75] origin-top">
+                                        <SummaryPage eventData={eventData} processedApplicants={processedApplicants} />
+                                    </div>
+                                    <div className="h-32"></div> {/* Spacer */}
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+
+                    {/* PRINT ONLY SECTION */}
+                    <div className="print-only">
+                        {processedApplicants.map((app, index) => (
+                            <div key={app.id} className="page-break">
+                                <ReportPage eventData={eventData} applicant={app} calculations={app} index={index + 1} totalPages={applicants.length} />
+                            </div>
+                        ))}
+                        <div className="page-break">
+                            <SummaryPage eventData={eventData} processedApplicants={processedApplicants} />
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
